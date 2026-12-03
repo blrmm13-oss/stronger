@@ -9,10 +9,11 @@
 
   /* ---------------- the gift: a private pack only her phrase opens ---------------- */
   function b64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function normp(p) { return String(p).trim().toLowerCase().replace(/\s+/g, ' '); }
   function unlock(phrase) {
     var G = window.SP_GIFT;
     if (!G || !window.crypto || !crypto.subtle) return Promise.reject(new Error('off'));
-    var norm = String(phrase).trim().toLowerCase().replace(/\s+/g, ' '), iv = b64(G.iv), ct = b64(G.data), msg = new Uint8Array(iv.length + ct.length);
+    var norm = normp(phrase), iv = b64(G.iv), ct = b64(G.data), msg = new Uint8Array(iv.length + ct.length);
     msg.set(iv); msg.set(ct, iv.length);
     return crypto.subtle.importKey('raw', new TextEncoder().encode(norm), 'PBKDF2', false, ['deriveBits'])
       .then(function (k) { return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64(G.salt), iterations: G.iter, hash: 'SHA-256' }, k, 512); })
@@ -140,7 +141,7 @@
       '<div><h3>Go easy on</h3>' + careOpts(ED.care) + '<p class="small muted" style="margin-top:8px">The plan picks kinder moves for these areas. That is comfort, not treatment. If something hurts, see your doctor.</p></div>' +
       '<label class="toggle"><input type="checkbox" id="s-faith"' + (ED.faith ? ' checked' : '') + '><i></i><span>Show a Bible verse with the weekly word</span></label>' +
       '<button class="btn primary" data-act="setsave">Save my plan</button>' +
-      '<div class="row"><button class="btn sm" data-act="install">' + ic('share') + 'Put it on my Home Screen</button>' + (A.st.gift ? '<a class="btn sm" href="#letter">' + ic('mail') + 'My letter</a>' : G ? '<button class="btn sm" data-act="phrase">' + ic('lock') + 'I have a phrase</button>' : '') + '<button class="btn sm ghost" data-act="erase">Erase everything</button></div>' +
+      '<div class="row"><button class="btn sm" data-act="install">' + ic('share') + 'Put it on my Home Screen</button>' + (A.st.gift ? '<a class="btn sm" href="#letter">' + ic('mail') + 'My letter</a>' : '') + (G ? '<button class="btn sm" data-act="phrase">' + ic('lock') + (A.st.gift ? 'Enter my phrase again' : 'I have a phrase') + '</button>' : '') + '<button class="btn sm ghost" data-act="erase">Erase everything</button></div>' +
       '<p class="fine">' + esc(C.safety) + '</p><p class="fine">The how-to and daily videos belong to the people who made them and play from YouTube. Photos are from Unsplash. Bible verses are from the World English Bible. Nothing you enter leaves this device.</p>');
   }
   function readSettings() { var n = $('#s-name'); if (!n) return; ED.name = n.value; ED.goal = $('#s-goal').value; ED.label = $('#s-label').value; ED.faith = $('#s-faith').checked; }
@@ -155,8 +156,8 @@
   };
   A.acts.erase = function () { A.dialog('erase', 'Erase everything?', '<p class="lead">This clears your plan, your record and your pictures from this device. It cannot be undone. Save a backup first if you might want it.</p><div class="row"><button class="btn primary" data-act="erase2">Yes, erase it all</button><button class="btn" data-act="close">Keep everything</button></div>'); };
   A.acts.erase2 = function () { try { localStorage.removeItem(A.KEY); localStorage.removeItem('stronger.session'); } catch (e) { } try { indexedDB.deleteDatabase('stronger'); } catch (e) { } location.hash = ''; location.reload(); };
-  A.acts.phrase = function () { A.dialog('phrase', 'Your phrase', '<p class="lead">If someone gave you a phrase with this app, type it here.</p><input class="field" id="phrase2" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Your phrase"><button class="btn primary" data-act="unlock2">Open my gift</button>'); };
-  A.acts.unlock2 = function () { unlock($('#phrase2').value).then(function (g) { var st = A.st; st.gift = g; if (!st.name && g.name) st.name = g.name; if (g.date) { st.goal = g.date; st.goalLabel = g.label || st.goalLabel; } A.save(); A.closeDialogs(); A.go('letter'); }, function (e) { A.toast(e && e.message === 'off' ? 'This needs a secure page (https).' : 'That phrase did not open it. Check the spelling.'); }); };
+  A.acts.phrase = function () { A.dialog('phrase', 'Your phrase', '<p class="lead">' + (A.st.gift ? 'Type your phrase again to bring in the newest version of your letter. Nothing you have logged will change.' : 'If someone gave you a phrase with this app, type it here.') + '</p><input class="field" id="phrase2" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Your phrase"><button class="btn primary" data-act="unlock2">Open my gift</button>'); };
+  A.acts.unlock2 = function () { var v = $('#phrase2').value; unlock(v).then(function (g) { var st = A.st, had = !!st.gift; st.gift = g; st.gk = normp(v); st.gm = (window.SP_GIFT || {}).mac; if (!st.name && g.name) st.name = g.name; if (!had && g.date) { st.goal = g.date; st.goalLabel = g.label || st.goalLabel; } A.save(); A.closeDialogs(); A.go('letter'); }, function (e) { A.toast(e && e.message === 'off' ? 'This needs a secure page (https).' : 'That phrase did not open it. Check the spelling.'); }); };
   A.acts.install = function () {
     if (installEvt) { var ev = installEvt; installEvt = null; try { var pr = ev.prompt(); if (pr && pr.catch) pr.catch(installSteps); return; } catch (x) { } }
     installSteps();
@@ -198,14 +199,17 @@
   A.acts.obnext = function () {
     readOb(); var S = stepsOf(), k = S[OB.i];
     if (k === 'faith' && OB.d.faith === null) OB.d.faith = 0;
-    if (k === 'ready') { var st = draft(), keepSeen = A.st.seen; Object.keys(st).forEach(function (f) { A.st[f] = st[f]; }); A.st.seen = keepSeen || {}; A.st.set = true; A.save(); OB = null; if (location.hash && location.hash !== '#today') location.hash = 'today'; A.render(); return; }
+    if (k === 'ready') { var st = draft(), keepSeen = A.st.seen; Object.keys(st).forEach(function (f) { A.st[f] = st[f]; }); A.st.seen = keepSeen || {}; if (OB.gift) { A.st.gk = OB.gk; A.st.gm = (window.SP_GIFT || {}).mac; } A.st.set = true; A.save(); OB = null; if (location.hash && location.hash !== '#today') location.hash = 'today'; A.render(); return; }
     OB.i++; A.views.welcome();
   };
   A.acts.unlock = function (t) {
     var v = $('#phrase').value; if (!v.trim()) return A.toast('Type your phrase first.');
     t.disabled = true;
-    unlock(v).then(function (g) { OB.gift = g; OB.d.name = g.name || ''; OB.d.goal = g.date || ''; OB.d.label = g.label || ''; OB.i = 1; A.views.welcome(); }, function (e) { t.disabled = false; A.toast(e && e.message === 'off' ? 'This needs a secure page (https).' : 'That phrase did not open it. Check the spelling.'); });
+    unlock(v).then(function (g) { OB.gift = g; OB.gk = normp(v); OB.d.name = g.name || ''; OB.d.goal = g.date || ''; OB.d.label = g.label || ''; OB.i = 1; A.views.welcome(); }, function (e) { t.disabled = false; A.toast(e && e.message === 'off' ? 'This needs a secure page (https).' : 'That phrase did not open it. Check the spelling.'); });
   };
+
+  /* if the letter or the notes change after she has opened her gift, bring the new ones in quietly the next time she opens the app */
+  window.addEventListener('DOMContentLoaded', function () { var st = A.st, G = window.SP_GIFT; if (st.set && st.gift && st.gk && G && st.gm !== G.mac) unlock(st.gk).then(function (g) { st.gift = g; st.gm = G.mac; A.save(); A.refresh(); }, function () { }); });
 
   /* keep working without a signal (only on a real web address) */
   if ('serviceWorker' in navigator && !/[?&]nosw/.test(location.search) && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { }); });
